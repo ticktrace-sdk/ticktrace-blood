@@ -46,6 +46,96 @@ memcpy_fwd:
     b       3b
 4:  pop     {r0, pc}
 
+@ Fills. The Arm order is (dest, length, value), unlike memset's.
+    .section .text.__aeabi_memset, "ax"
+    .global __aeabi_memset
+    .thumb_func
+__aeabi_memset:
+    .global __aeabi_memset4
+    .thumb_func
+__aeabi_memset4:
+    .global __aeabi_memset8
+    .thumb_func
+__aeabi_memset8:
+    mov     r3, r1
+    mov     r1, r2
+    mov     r2, r3
+    b       memset
+    .section .text.__aeabi_memclr, "ax"
+    .global __aeabi_memclr
+    .thumb_func
+__aeabi_memclr:
+    .global __aeabi_memclr4
+    .thumb_func
+__aeabi_memclr4:
+    .global __aeabi_memclr8
+    .thumb_func
+__aeabi_memclr8:
+    mov     r2, r1
+    movs    r1, #0
+    b       memset
+
+@ 64-bit division: r1:r0 / r3:r2 gives quotient r1:r0, remainder r3:r2.
+@ Blood checks for a zero divisor first.
+    .section .text.__aeabi_uldivmod, "ax"
+    .thumb_func
+    .global __aeabi_uldivmod
+__aeabi_uldivmod:
+    orrs    r12, r1, r3
+    bne     1f
+    udiv    r12, r0, r2             @ both fit in 32 bits
+    mls     r2, r12, r2, r0
+    mov     r0, r12
+    bx      lr                      @ r1 and r3 are already 0
+1:  push    {r4, r5, r6, r7}
+    movs    r4, #0                  @ r5:r4 = remainder
+    movs    r5, #0
+    movs    r6, #64
+2:  lsls    r0, r0, #1              @ dividend's top bit into the remainder
+    adcs    r1, r1
+    adcs    r4, r4
+    adcs    r5, r5
+    cmp     r4, r2
+    sbcs    r7, r5, r3
+    blo     3f
+    subs    r4, r4, r2
+    sbcs    r5, r5, r3
+    adds    r0, #1                  @ quotient bits fill in from the right
+3:  subs    r6, #1
+    bne     2b
+    mov     r2, r4
+    mov     r3, r5
+    pop     {r4, r5, r6, r7}
+    bx      lr
+
+@ The same, signed: rounds towards zero, and the remainder has the dividend's sign.
+    .section .text.__aeabi_ldivmod, "ax"
+    .thumb_func
+    .global __aeabi_ldivmod
+__aeabi_ldivmod:
+    push    {r4, r5, r6, lr}
+    asrs    r4, r1, #31             @ all ones if the dividend is negative
+    asrs    r6, r3, #31             @ and the divisor
+    eor     r5, r4, r6              @ and the quotient
+    eors    r0, r4                  @ (x ^ m) - m negates x when m is all ones
+    eors    r1, r4
+    subs    r0, r0, r4
+    sbcs    r1, r1, r4
+    eors    r2, r6
+    eors    r3, r6
+    subs    r2, r2, r6
+    sbcs    r3, r3, r6
+    bl      __aeabi_uldivmod
+    eors    r0, r5
+    eors    r1, r5
+    subs    r0, r0, r5
+    sbcs    r1, r1, r5
+    eors    r2, r4
+    eors    r3, r4
+    subs    r2, r2, r4
+    sbcs    r3, r3, r4
+    pop     {r4, r5, r6, pc}
+
 @ 64-bit shifts, called when optimising for size. r1:r0 value, r2 count 0..63.
     .section .text.__aeabi_llsl, "ax"
     .thumb_func
@@ -78,6 +168,22 @@ __aeabi_llsr:
     movs    r1, #0
     bx      lr
 
+    .section .text.__aeabi_lasr, "ax"
+    .thumb_func
+    .global __aeabi_lasr
+__aeabi_lasr:
+    subs    r3, r2, #32
+    bpl     1f
+    rsb     r3, r2, #32
+    lsrs    r0, r0, r2
+    lsl     r3, r1, r3
+    orrs    r0, r3
+    asrs    r1, r1, r2
+    bx      lr
+1:  asr     r0, r1, r3
+    asrs    r1, r1, #31
+    bx      lr
+
 @ HardFault. Blood ends a failed check by filling __blood_last_trap and executing
 @ udf, which escalates to here. Prints what failed if serial is up, then blinks
 @ slowly and evenly for ever. A fault in here locks up the core, so nothing is
@@ -92,6 +198,9 @@ __aeabi_llsr:
     .thumb_func
     .global fault_handler
 fault_handler:
+    mrs     r5, msplim
+    movs    r0, #0                  @ this handler may use the space below the limit
+    msr     msplim, r0
     tst     lr, #4
     ite     eq
     mrseq   r4, msp
@@ -101,6 +210,8 @@ fault_handler:
     mov     r0, r4
     bl      tt_fault_stack_ok
     cbz     r0, 1f
+    cmp     r4, r5                  @ no room for a frame: the core stops at the limit
+    beq     2f
     ldr     r6, [r4, #24]
     ldr     r7, [r4, #20]
     b       2f
@@ -136,13 +247,19 @@ fault_handler:
     b       fault_eol
 
 cpu_fault:
+    ldr     r5, =0xE000ED28         @ CFSR; MMFAR is at +12, BFAR at +16
+    ldr     r0, =msg_fault
+    ldr     r1, [r5]
+    tst     r1, #1 << 20            @ STKOF
+    beq     1f
+    ldr     r0, =msg_stack
+1:  bl      put_str
     ldr     r0, =msg_pc
     mov     r1, r6
     bl      put_reg
     ldr     r0, =msg_lr
     mov     r1, r7
     bl      put_reg
-    ldr     r5, =0xE000ED28         @ CFSR; MMFAR is at +12, BFAR at +16
     ldr     r6, [r5]
     ldr     r0, =msg_cfsr
     mov     r1, r6
@@ -289,7 +406,9 @@ msg_kind:   .asciz "kind "
 msg_in:     .asciz " in "
 msg_fn:     .asciz "fn "
 msg_expr:   .asciz " (expr "
-msg_pc:     .asciz "\r\n*** CPU FAULT pc "
+msg_fault:  .asciz "\r\n*** CPU FAULT"
+msg_stack:  .asciz "\r\n*** STACK OVERFLOW"
+msg_pc:     .asciz " pc "
 msg_lr:     .asciz " lr "
 msg_cfsr:   .asciz " cfsr "
 msg_mmfar:  .asciz " mmfar "

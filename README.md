@@ -67,7 +67,8 @@ which function, then blinks its LED slowly:
 *** BLOOD TRAP bounds check in crash.read_past_end (expr 6)
 ```
 
-A hardware fault, such as reading an address that doesn't exist, prints `*** CPU FAULT` with the processor's registers.
+A hardware fault, such as reading an address that doesn't exist, prints `*** CPU FAULT` with the processor's registers. A
+program that runs out of stack prints `*** STACK OVERFLOW` instead of overwriting the heap.
 
 ## Your own project
 
@@ -130,6 +131,8 @@ blood test myapp/
 bin/ticktrace build myapp --board pico2
 ```
 
+To print a number, turn text into bytes first: `ticktrace.Board.write(std.bytes.of_str("n = $n\r\n").view_of())`.
+
 `Board.Fake` stands in for the board: it records the LED, the output and the time waited. `blood show ticktrace.Board`
 lists everything a program can do with the real one.
 
@@ -139,6 +142,8 @@ lists everything a program can do with the real one.
 - The build command runs on x86-64 Linux only.
 - The drivers cover one LED, serial output, delays and the clock speed. There is no input, PWM, I2C, SPI or Wi-Fi yet.
 - Text goes out through the serial pins, not over the USB cable.
+- `f32` numbers work, but `f64` numbers don't yet. That includes functions that use `f64` inside, such as `sin`. The build
+  says so if your program needs them.
 - There are no interrupts, and only one of the two cores is used.
 - Your program can use 2 MB of flash. The top 64 KB of the 512 KB of RAM is kept for the stack.
 

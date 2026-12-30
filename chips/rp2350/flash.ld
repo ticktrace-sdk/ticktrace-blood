@@ -73,7 +73,7 @@ SECTIONS
         __bss_end__ = .;
     } > SRAM
 
-    _stack_top = ORIGIN(SRAM) + LENGTH(SRAM) - 4;
+    _stack_top = ORIGIN(SRAM) + LENGTH(SRAM);
 
     ASSERT(SIZEOF(.data) == 0, "ticktrace: initialised data is not supported on this chip")
     ASSERT(__bss_end__ + 8 <= 0x20070000, "ticktrace: program data does not fit in RAM")

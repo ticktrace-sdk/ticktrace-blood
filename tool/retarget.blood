@@ -98,6 +98,10 @@ priv fn retarget(ir: str, core: Core) -> str fails { WasmLeft } {
     let out: Vec<str> = []
     for source in ir.split("\n") {
         if source.starts_with("declare ") && source.contains("@llvm.threadlocal.address") { continue }
+        if source.starts_with("@") && source.contains(" constant ") && source.contains(" c\"") {
+            out.push(source.clone())
+            continue
+        }
         let line = source.clone()
         if line.starts_with("target datalayout = \"") {
             line = "target datalayout = \"${core.data_layout}\""

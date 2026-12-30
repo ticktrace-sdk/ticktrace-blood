@@ -44,8 +44,19 @@ func tt_led_toggle
 func tt_putc
     b       uart0_putc
 
+@ tt_delay_ms(ms): in steps, because delay_ms counts microseconds in 32 bits
 func tt_delay_ms
-    b       delay_ms
+    push    {r4, lr}
+    mov     r4, r0
+1:  ldr     r0, =4000000
+    cmp     r0, r4
+    it      hi
+    movhi   r0, r4
+    subs    r4, r0
+    bl      delay_ms
+    cmp     r4, #0
+    bne     1b
+    pop     {r4, pc}
 
 func tt_clock_hz
     ldr     r0, =150000000

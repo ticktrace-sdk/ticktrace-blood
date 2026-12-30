@@ -62,14 +62,10 @@ priv fn check_blood(dir: str) needs { std.sys.Process } fails { BuildFailed } {
 priv fn package_name(dir: str) -> str needs { std.sys.Fs } fails { BuildFailed } {
     let text: Option<str> = try std.sys.Fs.read_text("$dir/package.blood")
     let .Some(manifest) = text else { fail BuildFailed { message: "$dir has no package.blood" } }
-    for line in manifest.lines() {
-        let field = line.trim()
-        if field.starts_with("name:") {
-            let parts = field.split("\"")
-            if parts.len() >= 3 { return parts[1].clone() }
-        }
+    let .Some(name) = manifest_name(manifest) else {
+        fail BuildFailed { message: "$dir/package.blood does not name its package" }
     }
-    fail BuildFailed { message: "$dir/package.blood does not name its package" }
+    name
 }
 
 /// The folder with this chip's library and linker script: under `$TICKTRACE_HOME` if set, else
@@ -118,8 +114,19 @@ priv fn compile(llvm: Llvm, core: Core, source: str, object: str) needs { std.sy
     let _ = run(command(llvm.llc, args), "compiling")?
 }
 
-/// Says what a full chip means; other linker messages are kept as they are.
+/// Says what a full chip or missing arithmetic means; other linker messages are kept as they are.
 priv fn explain_link(e: BuildFailed) -> BuildFailed {
+    let missing = "undefined symbol: __aeabi_"
+    let at = e.message.find(missing) ?? e.message.len()
+    if at < e.message.len() {
+        let name = e.message[at + missing.len()..e.message.len()]
+        let why = if name.starts_with("d") || name.contains("2d") {
+            "the program uses f64 numbers, which this board does not support yet; use f32"
+        } else {
+            "the program uses arithmetic that this board does not support yet"
+        }
+        return BuildFailed { message: "$why\n${e.message}" }
+    }
     for (section, name) in [("FLASH", "flash"), ("SRAM", "RAM")] {
         if e.message.contains("will not fit in region '$section'") {
             return BuildFailed { message: "the program does not fit in $name\n${e.message}" }
@@ -132,6 +139,14 @@ priv fn explain_link(e: BuildFailed) -> BuildFailed {
 priv fn empty_folder(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(dir)?
     for entry in std.sys.Fs.list(dir)? { std.sys.Fs.remove("$dir/${entry.name}")? }
+}
+
+/// Removes the firmware an earlier build of the package `name` left in `out`.
+priv fn remove_firmware(out: str, name: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for ending in ["elf", "uf2"] {
+        let old = "$out/$name.$ending"
+        if std.sys.Fs.exists(old)? { std.sys.Fs.remove(old)? }
+    }
 }
 
 /// Builds the program and returns the report to print.
@@ -149,20 +164,28 @@ priv fn build_steps(o: Options) -> str
     needs { std.sys.Env, std.sys.Fs, std.sys.Process }
     fails { BuildFailed, ToolMissing, WasmLeft, std.sys.IoError, std.Malformed }
 {
-    let name = package_name(o.dir)?
+    let name = package_name(o.dir) catch {
+        BuildFailed { message } => {
+            // The package may have had a name when the last build ran.
+            let last: Option<str> = try std.sys.Fs.read_text("${o.out}/ticktrace-work/name")
+            if last is .Some(old) { remove_firmware(o.out, old)? }
+            fail BuildFailed { message }
+        }
+    }
     let dir = std.sys.Fs.resolve(o.dir)?
     std.sys.Fs.make_dir_all(o.out)?
     let out = std.sys.Fs.resolve(o.out)?
     let elf = "$out/$name.elf"
     let uf2_file = "$out/$name.uf2"
     // First, so that a failed build can't leave old firmware to be flashed by mistake.
-    for old in [elf.clone(), uf2_file.clone()] { if std.sys.Fs.exists(old)? { std.sys.Fs.remove(old)? } }
+    remove_firmware(out, name)?
 
     check_blood(dir)?
     let llvm = find_all()?
     let chip_dir = chip_folder(o.chip)?
     let work = "$out/ticktrace-work"
     for sub in ["ir", "arm"] { empty_folder("$work/$sub")? }
+    std.sys.write_text("$work/name", name)?
     emit_ir(dir, "$work/ir")?
 
     let link: Vec<str> = ["-o", "$work/program.bc"]

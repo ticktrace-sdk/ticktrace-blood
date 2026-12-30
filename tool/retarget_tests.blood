@@ -40,3 +40,8 @@ test "a wasm call with no equivalent is refused by name" {
         .Err(e) => { assert e.name == "llvm.wasm.throw" }
     }
 }
+
+test "the text in a program's strings is left alone" {
+    let line = "@s = private constant [99 x i8] c\"x thread_local y inlinehint @llvm.wasm.memory.size.i32 @llvm.wasm.foo\", align 1"
+    assert m33(line)? == line
+}
