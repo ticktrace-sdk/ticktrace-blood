@@ -45,10 +45,12 @@ priv fn check_blood(dir: str) needs { std.sys.Process } fails { BuildFailed } {
     let cmd = command("blood", ["--version"])
     cmd.cwd = dir.clone()
     let ran: Option<std.sys.Output> = try std.sys.Process.run(cmd)
-    let found = match ran {
-        .Some(out) => out.stdout.trim().clone(),
-        .None => "no working `blood` on your PATH",
+    let .Some(out) = ran else {
+        fail BuildFailed {
+            message: "ticktrace needs Blood $BLOOD_VERSION, and there is no working `blood` on your PATH\nTo install it: curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version $BLOOD_VERSION",
+        }
     }
+    let found = out.stdout.trim()
     if !found.starts_with("blood $BLOOD_VERSION ") {
         fail BuildFailed {
             message: "ticktrace needs Blood $BLOOD_VERSION, but found: $found\nTo install it: blood toolchain install $BLOOD_VERSION",

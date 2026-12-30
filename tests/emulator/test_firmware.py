@@ -282,6 +282,7 @@ def test_missing_programs_are_named(tool, tmp_path):
     assert b.returncode == 1 and "from LLVM 18 not found" in b.stderr
     b = tool(*args, path=str(tmp_path))
     assert b.returncode == 1 and "Blood 0.0.28" in b.stderr
+    assert "blood-lang.org/install.sh | sh -s -- --version 0.0.28" in b.stderr
 
 
 def test_not_a_package(tool, tmp_path):
