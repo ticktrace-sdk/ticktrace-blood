@@ -1,0 +1,8 @@
+/// Grows a list on every tick and prints its checksum, to exercise the heap.
+Package {
+    name: "heap"
+    version: "0.1.0"
+    entry: "heap.main"
+    caps: []
+    deps: [Dep { name: "ticktrace", caps: [], allow_ffi: true }]
+}

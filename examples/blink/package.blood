@@ -1,0 +1,8 @@
+/// Flashes the LED twice, pauses, and counts over serial.
+Package {
+    name: "blink"
+    version: "0.1.0"
+    entry: "blink.main"
+    caps: []
+    deps: [Dep { name: "ticktrace", caps: [], allow_ffi: true }]
+}

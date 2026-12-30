@@ -1,0 +1,43 @@
+namespace blink
+
+/// Two short flashes.
+priv fn flash() needs { ticktrace.Board } {
+    for _ in 0..2 {
+        ticktrace.Board.led_set(true)
+        ticktrace.Board.delay_ms(100)
+        ticktrace.Board.led_set(false)
+        ticktrace.Board.delay_ms(100)
+    }
+}
+
+/// One pass of the main loop.
+priv fn tick(n: u32) needs { ticktrace.Board } {
+    flash()
+    ticktrace.Board.write(b"blink ")
+    ticktrace.write_hex((n & 0xff).to_u8())
+    ticktrace.Board.write(b"\r\n")
+    ticktrace.Board.delay_ms(700)
+}
+
+/// Sets the board up, then ticks for ever.
+pub fn main() {
+    provide { ticktrace.Chip, ticktrace.Board.Device } {
+        ticktrace.start()
+        ticktrace.Board.write(b"\r\n*** BLOOD on ticktrace ***\r\n")
+        let n = 0u32
+        while true {
+            tick(n)
+            n = n.wrapping_add(1)
+        }
+    }
+}
+
+test "a tick flashes twice and reports its count" {
+    provide { ticktrace.Board.Fake } {
+        tick(7)
+        assert ticktrace.Board.FakeRecord.led_changes() == 4
+        assert !ticktrace.Board.FakeRecord.led_on()
+        assert ticktrace.Board.FakeRecord.output() == b"blink 07\r\n"
+        assert ticktrace.Board.FakeRecord.waited_ms() == 1100
+    }
+}

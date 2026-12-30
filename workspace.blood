@@ -1,4 +1,4 @@
 Workspace {
-    members: ["ticktrace"]
+    members: ["ticktrace", "examples/*"]
     toolchain: "0.0.28"
 }

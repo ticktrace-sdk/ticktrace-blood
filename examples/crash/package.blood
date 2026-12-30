@@ -1,0 +1,8 @@
+/// Reads past the end of an array on the third tick, on purpose, to show a crash report.
+Package {
+    name: "crash"
+    version: "0.1.0"
+    entry: "crash.main"
+    caps: []
+    deps: [Dep { name: "ticktrace", caps: [], allow_ffi: true }]
+}
