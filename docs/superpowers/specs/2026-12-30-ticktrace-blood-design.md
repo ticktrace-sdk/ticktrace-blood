@@ -117,7 +117,8 @@ rewrite, and a program too big for flash or RAM. A failed build leaves no firmwa
 | Firmware | Each example runs from reset in the Unicorn emulator, faults included |
 | Boards | All three examples on a real board before each release |
 
-The emulator tests stay in Python and are for maintainers only.
+Maintainer helpers are written in Blood. The emulator tests stay in Python, because they reuse the
+TickTrace SDK's Unicorn harness. Users never run them.
 
 **Examples:** `blink`, `heap` (a growing list with a checksum per line) and `crash` (reads past the end
 of an array on the third tick).
