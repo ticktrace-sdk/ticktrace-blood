@@ -30,9 +30,10 @@ On Ubuntu 24.04:
 ```sh
 sudo apt install clang-18 llvm-18 lld-18
 curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.28
+export PATH="$HOME/.blood/bin:$PATH"
 ```
 
-Open a new terminal so that `blood` is on your `PATH`. Unpack the TickTrace release, then build the first example:
+Add that last line to your `~/.bashrc` too, so that new terminals find `blood`. Unpack the TickTrace release, then build the first example:
 
 ```sh
 tar -xzf ticktrace-blood-0.1.0-linux-x86_64.tar.gz
