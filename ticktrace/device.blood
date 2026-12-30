@@ -1,0 +1,24 @@
+/// The real board, through the chip library linked in by `ticktrace build`.
+namespace ticktrace
+
+/// The functions every chip library exports.
+pub extern service Chip {
+    fn start() = "tt_start"
+    fn led_set(on: u32) = "tt_led_set"
+    fn led_toggle() = "tt_led_toggle"
+    fn putc(byte: u32) = "tt_putc"
+    fn delay_ms(ms: u32) = "tt_delay_ms"
+    fn clock_hz() -> u32 = "tt_clock_hz"
+}
+
+/// Sets up the clocks, LED and serial port. Call it once, before using `Board`.
+pub fn start() needs { Chip } { Chip.start() }
+
+/// The board the program is running on.
+pub layer Board.Device: Board needs { Chip } {
+    fn led_set(on: bool) { Chip.led_set(if on { 1 } else { 0 }) }
+    fn led_toggle() { Chip.led_toggle() }
+    fn write(bytes: [u8]) { for b in bytes { Chip.putc(b.to_u32()) } }
+    fn delay_ms(ms: u32) { Chip.delay_ms(ms) }
+    fn clock_hz() -> u32 { Chip.clock_hz() }
+}

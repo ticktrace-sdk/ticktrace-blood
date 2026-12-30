@@ -1,0 +1,45 @@
+/// A board made of memory, for tests on a PC.
+namespace ticktrace
+
+/// What the program did to a `Board.Fake`.
+pub service Board.FakeRecord {
+    /// Whether the LED is on now. It starts off.
+    fn led_on() -> bool
+    /// How many times the LED went on or off.
+    fn led_changes() -> u32
+    /// Every byte written over serial.
+    fn output() -> Vec<u8>
+    /// The total of all delays.
+    fn waited_ms() -> u64
+}
+
+priv struct FakeState { led: bool, led_changes: u32, output: Vec<u8>, waited_ms: u64 }
+
+/// Records what the program does and never waits. Each `provide` starts afresh.
+pub layer Board.Fake: Board, Board.FakeRecord {
+    let state: std.sync.Shared<std.sync.Mutex<FakeState>> =
+        std.sync.Shared.new_mutex(FakeState { led: false, led_changes: 0, output: [], waited_ms: 0 })
+
+    fn led_set(on: bool) {
+        state.with_mutex { mut s =>
+            if s.led != on {
+                s.led = on
+                s.led_changes += 1
+            }
+        }
+    }
+    fn led_toggle() {
+        state.with_mutex { mut s =>
+            s.led = !s.led
+            s.led_changes += 1
+        }
+    }
+    fn write(bytes: [u8]) { state.with_mutex { mut s => for b in bytes { s.output.push(b) } } }
+    fn delay_ms(ms: u32) { state.with_mutex { mut s => s.waited_ms += ms.to_u64() } }
+    fn clock_hz() -> u32 { 150000000 }
+
+    fn led_on() -> bool { state.with_mutex { mut s => s.led } }
+    fn led_changes() -> u32 { state.with_mutex { mut s => s.led_changes } }
+    fn output() -> Vec<u8> { state.with_mutex { mut s => s.output.clone() } }
+    fn waited_ms() -> u64 { state.with_mutex { mut s => s.waited_ms } }
+}

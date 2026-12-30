@@ -1,0 +1,25 @@
+/// What a program may do with its board.
+namespace ticktrace
+
+/// The board: one LED, one serial port and a delay. Programs name `Board`; `main` provides
+/// `Board.Device`, and tests provide `Board.Fake`.
+pub service Board {
+    /// Turns the LED on or off.
+    fn led_set(on: bool)
+    /// Turns the LED on if it is off, and off if it is on.
+    fn led_toggle()
+    /// Sends `bytes` over serial, waiting until the last one is accepted.
+    fn write(bytes: [u8])
+    /// Waits `ms` milliseconds.
+    fn delay_ms(ms: u32)
+    /// The processor clock in hertz.
+    fn clock_hz() -> u32
+}
+
+priv fn hex_digit(n: u8) -> u8 { if n < 10 { 48 + n } else { 87 + n } }
+
+/// Writes `value` as two lowercase hex digits, without using the heap.
+pub fn write_hex(value: u8) needs { Board } {
+    let digits: [u8; 2] = [hex_digit(value >> 4), hex_digit(value & 15)]
+    Board.write(digits)
+}

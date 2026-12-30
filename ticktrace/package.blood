@@ -1,0 +1,7 @@
+/// Blood on microcontrollers: LED, serial and delays, through TickTrace's drivers.
+Package {
+    name: "ticktrace"
+    version: "0.1.0"
+    caps: []
+    ffi: Ffi { symbols: ["tt_*"] }
+}

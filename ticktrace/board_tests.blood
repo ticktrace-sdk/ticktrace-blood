@@ -1,0 +1,59 @@
+/// `Board` through `Board.Fake`.
+namespace ticktrace
+
+test "setting the LED to the level it already has is not a change" {
+    provide { Board.Fake } {
+        Board.led_set(true)
+        Board.led_set(true)
+        assert Board.FakeRecord.led_on()
+        assert Board.FakeRecord.led_changes() == 1
+    }
+}
+
+test "toggling flips the LED each time" {
+    provide { Board.Fake } {
+        Board.led_toggle()
+        assert Board.FakeRecord.led_on()
+        Board.led_toggle()
+        assert !Board.FakeRecord.led_on()
+        assert Board.FakeRecord.led_changes() == 2
+    }
+}
+
+test "writes are kept in order" {
+    provide { Board.Fake } {
+        Board.write(b"one ")
+        Board.write(b"two")
+        assert Board.FakeRecord.output() == b"one two"
+    }
+}
+
+test "delays add up without waiting" {
+    provide { Board.Fake } {
+        Board.delay_ms(100)
+        Board.delay_ms(700)
+        Board.delay_ms(std.u32.MAX)
+        assert Board.FakeRecord.waited_ms() == 4294968095
+    }
+}
+
+test "the fake runs at the Pico 2's clock" {
+    provide { Board.Fake } { assert Board.clock_hz() == 150000000 }
+}
+
+test "each fake board starts empty" {
+    provide { Board.Fake } { Board.led_toggle(); Board.write(b"x"); Board.delay_ms(1) }
+    provide { Board.Fake } {
+        assert Board.FakeRecord.led_changes() == 0
+        assert Board.FakeRecord.output().len() == 0
+        assert Board.FakeRecord.waited_ms() == 0
+    }
+}
+
+test "write_hex prints two lowercase digits" {
+    provide { Board.Fake } {
+        write_hex(0x0f)
+        write_hex(0xa0)
+        assert Board.FakeRecord.output() == b"0fa0"
+    }
+}
