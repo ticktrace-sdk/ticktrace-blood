@@ -1,0 +1,32 @@
+/// `ticktrace`: Blood programs in, microcontroller firmware out.
+namespace ticktrace_tool
+
+/// Prints `text` and returns the exit code: 1 if it could not be written.
+priv fn print(text: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(text) catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
+/// Exit codes: 0 built, 1 the build failed, 2 the command line was wrong.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.contains("--help") || args.contains("-h") {
+            return print("$USAGE\n")
+        }
+        let options = match (try parse_options(args)) {
+            .Ok(o) => o,
+            .Err(e) => {
+                std.sys.Stdio.eprintln("ticktrace: ${e.message}\n$USAGE")
+                return 2
+            }
+        }
+        match (try build(options)) {
+            .Ok(report) => print(report),
+            .Err(e) => {
+                std.sys.Stdio.eprintln("ticktrace: ${e.message}")
+                1
+            }
+        }
+    }
+}

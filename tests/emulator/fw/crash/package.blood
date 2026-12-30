@@ -1,8 +1,0 @@
-Package {
-    name: "bloodmcu"
-    version: "0.1.0"
-    entry: "bloodmcu.main"
-    ffi: Ffi {
-        symbols: ["tt_*"]
-    }
-}
