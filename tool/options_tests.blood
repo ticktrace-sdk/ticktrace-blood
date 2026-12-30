@@ -1,0 +1,36 @@
+namespace ticktrace_tool
+
+priv fn usage_of(args: Vec<str>) -> str {
+    match (try parse_options(args)) {
+        .Ok(_) => "accepted",
+        .Err(e) => e.message.clone(),
+    }
+}
+
+test "a build names its program and board" {
+    let o = parse_options(["build", "examples/blink", "--board", "pico2"])?
+    assert o.dir == "examples/blink"
+    assert o.chip.name == "rp2350"
+    assert o.out == "examples/blink/out"
+}
+
+test "-o sets the output folder, in any order" {
+    assert parse_options(["build", "-o", "x y", "--board", "pico2", "p"])?.out == "x y"
+    assert parse_options(["build", "--board", "pico2", "p", "-o", "z"])?.out == "z"
+}
+
+test "a trailing slash on the program is dropped" {
+    assert parse_options(["build", "p/", "--board", "pico2"])?.out == "p/out"
+}
+
+test "mistakes are explained" {
+    assert usage_of(["build", "p"]) == "missing --board; supported: pico2"
+    assert usage_of(["build", "p", "--board", "pico"]) == "unknown board \"pico\"; supported: pico2"
+    assert usage_of(["build", "p", "--board"]) == "--board needs a value"
+    assert usage_of(["build", "p", "--board", "pico2", "-o"]) == "-o needs a value"
+    assert usage_of(["build", "--board", "pico2"]) == "missing the program folder"
+    assert usage_of(["build", "p", "q", "--board", "pico2"]) == "unexpected \"q\""
+    assert usage_of(["build", "p", "--fast", "--board", "pico2"]) == "unknown option \"--fast\""
+    assert usage_of(["flash"]) == "unknown command \"flash\""
+    assert usage_of([]) == "missing command"
+}

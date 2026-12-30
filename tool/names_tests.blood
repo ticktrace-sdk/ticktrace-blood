@@ -1,0 +1,47 @@
+/// Function names for crash reports.
+namespace ticktrace_tool
+
+priv const TICK: str = "define hidden void @\"blood$$crash_crash.tick_1152f1c9490b88d6eb099d4aa3d80f17$$e4c6e66be67de2b3\"(i32 %n) {\n  call void @__blood_trap_bounds_check_id(i32 1202331365, i32 26)\n}\n"
+
+test "a trap call names the function around it" {
+    let names = trap_names(TICK)
+    assert names.len() == 1
+    assert names.get(1202331365)? == "crash.tick"
+}
+
+test "negative IDs are read as unsigned" {
+    let names = trap_names("define void @main() {\n  call void @__blood_trap_assertion_failed_id(i32 -2, i32 -1)\n}\n")
+    assert names.get(4294967294)? == "main"
+}
+
+test "names that are not Blood's are left alone" {
+    assert readable_name("memcpy") == "memcpy"
+    assert readable_name("blood$$ticktrace_ticktrace.Board.Device_1152f1c9490b88d6eb099d4aa3d80f17$$ab") == "ticktrace.Board.Device"
+    assert readable_name("blood$$my_app_my_app.go$$ab") == "my_app.go"
+}
+
+test "only IDs still in the program are kept, in ID order" {
+    let names: Map<u32, str> = Map.new()
+    names.insert(9, "nine")
+    names.insert(4294967294, "last")
+    names.insert(12, "twelve")
+    names.insert(5, "five")
+    let ir = names_module(names, "store i32 9, ptr @x\ncall void @f(i32 -2, i32 5)\nadd i32 123, i64 12", CORTEX_M33)
+    assert !ir.contains("twelve")
+    assert ir.contains("@tt_fn_names = constant [4 x { i32, ptr, i32 }] [{ i32, ptr, i32 } { i32 5, ptr @tt_name_0, i32 4 }, { i32, ptr, i32 } { i32 9, ptr @tt_name_1, i32 4 }, { i32, ptr, i32 } { i32 -2, ptr @tt_name_2, i32 4 }, { i32, ptr, i32 } zeroinitializer], align 4\n")
+    assert ir.contains("@tt_name_1 = private constant [4 x i8] c\"nine\", align 1\n")
+}
+
+test "with no names the table is only its end" {
+    let ir = names_module(Map.new(), "", CORTEX_M33)
+    assert ir.contains("@tt_fn_names = constant [1 x { i32, ptr, i32 }] [{ i32, ptr, i32 } zeroinitializer], align 4\n")
+}
+
+test "long and unusual names are cut and escaped" {
+    let names: Map<u32, str> = Map.new()
+    names.insert(1, "x".repeat(300))
+    names.insert(2, "a\"\\é")
+    let ir = names_module(names, "i32 1 i32 2", CORTEX_M33)
+    assert ir.contains("[200 x i8]")
+    assert ir.contains("[5 x i8] c\"a\\22\\5C\\C3\\A9\"")
+}

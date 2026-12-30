@@ -1,0 +1,35 @@
+/// The boards and chips `ticktrace build` knows.
+namespace ticktrace_tool
+
+/// Compiler settings shared by every chip with this processor core.
+priv struct Core { triple: str, cpu: str, data_layout: str }
+
+priv struct Chip {
+    name: str,
+    core: Core,
+    flash_base: u32,
+    /// Where the heap stops; the stack is above it.
+    heap_end: u32,
+    uf2_family: u32,
+}
+
+priv const CORTEX_M33: Core = Core {
+    triple: "thumbv8m.main-none-unknown-eabi",
+    cpu: "cortex-m33",
+    data_layout: "e-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64",
+}
+
+priv const BOARDS: str = "pico2"
+
+priv fn chip_for_board(board: str) -> Option<Chip> {
+    match board {
+        "pico2" => .Some(Chip {
+            name: "rp2350",
+            core: CORTEX_M33,
+            flash_base: 0x10000000,
+            heap_end: 0x20070000,
+            uf2_family: 0xE48BFF59,
+        }),
+        _ => .None,
+    }
+}

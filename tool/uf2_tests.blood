@@ -1,0 +1,13 @@
+namespace ticktrace_tool
+
+priv fn sample(n: u64) -> Vec<u8> {
+    let v: Vec<u8> = []
+    for i in 0..n { v.push((i % 251).to_u8()) }
+    v
+}
+
+test "UF2 files match the TickTrace SDK's packer" {
+    assert std.enc.hex_32(std.crypto.sha256(uf2(sample(1), 0x10000000, 0xE48BFF59))) == "4dbc9dd7995471c55215d200f833e2820232a927d692d8e4c70860f4845fd090"
+    assert std.enc.hex_32(std.crypto.sha256(uf2(sample(256), 0x10000000, 0xE48BFF59))) == "104ae91255f82e6b3e4ef3a4bbde38e84a8709b88f123d93a6a5b90ad26aaa36"
+    assert std.enc.hex_32(std.crypto.sha256(uf2(sample(257), 0x10000000, 0xE48BFF59))) == "7ca0d1babb1cfddd6ce228486e4886d4adc2843ee31352f82c66b95f6bbb2af2"
+}

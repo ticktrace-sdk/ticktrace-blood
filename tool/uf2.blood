@@ -1,0 +1,26 @@
+/// UF2, the file format the RP2350's USB drive accepts: https://github.com/microsoft/uf2
+namespace ticktrace_tool
+
+priv const UF2_PAYLOAD: u64 = 256
+
+/// `image` as a UF2 file that loads at `base`, for chips of `family`.
+priv fn uf2(image: [u8], base: u32, family: u32) -> Vec<u8> {
+    let blocks = (image.len() + UF2_PAYLOAD - 1) / UF2_PAYLOAD
+    let out = std.bytes.Bytes.with_capacity(blocks * 512)
+    for i in 0..blocks {
+        out.push_u32_le(0x0A324655)
+        out.push_u32_le(0x9E5D5157)
+        out.push_u32_le(0x00002000) // the last header word is a family ID
+        out.push_u32_le(base + (i * UF2_PAYLOAD).to_u32())
+        out.push_u32_le(UF2_PAYLOAD.to_u32())
+        out.push_u32_le(i.to_u32())
+        out.push_u32_le(blocks.to_u32())
+        out.push_u32_le(family)
+        for j in 0..476 {
+            let at = i * UF2_PAYLOAD + j
+            out.push_byte(if j < UF2_PAYLOAD && at < image.len() { image[at] } else { 0 })
+        }
+        out.push_u32_le(0x0AB16F30)
+    }
+    std.bytes.Bytes.into_vec(move out)
+}

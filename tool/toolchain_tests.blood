@@ -1,0 +1,46 @@
+/// Finding LLVM 18, with a machine made of a list of programs.
+namespace ticktrace_tool
+
+/// Runs any program in `installed` (name, version text); anything else is not found.
+priv layer Machine(installed: Vec<(str, str)>): std.sys.Process {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
+        for (name, version) in installed {
+            if name == cmd.program {
+                return std.sys.Output { status: .Code { code: 0 }, stdout: version.clone(), stderr: "" }
+            }
+        }
+        fail std.sys.IoError { kind: .NotFound, path: cmd.program.clone() }
+    }
+    fn self_path() -> str fails { std.sys.IoError } { "" }
+    fn pid() -> u32 { 1 }
+    fn kill(_pid: u64, _sig: i32) fails { std.os.Errno } {}
+    fn ignore_sigpipe() {}
+    fn exit(_code: u8) {}
+}
+
+test "the major version is read from every tool's wording" {
+    assert llvm_major("Ubuntu LLVM version 18.1.3\n  Optimized build.") == .Some(18)
+    assert llvm_major("LLVM (http://llvm.org/):\n  LLVM version 19.1.0") == .Some(19)
+    assert llvm_major("Ubuntu LLD 18.1.3 (compatible with GNU linkers)") == .Some(18)
+    assert llvm_major("GNU ld 2.42") == .None
+}
+
+test "the versioned name wins" {
+    provide { Machine([("opt", "LLVM version 19.1.0"), ("opt-18", "LLVM version 18.1.3")]) } {
+        assert find_llvm("opt")? == "opt-18"
+    }
+}
+
+test "a plain name is used when it is version 18" {
+    provide { Machine([("opt", "LLVM version 18.1.8")]) } { assert find_llvm("opt")? == "opt" }
+}
+
+test "a missing or different LLVM says what to install" {
+    let want = "opt from LLVM 18 not found. On Ubuntu or Debian: sudo apt install llvm-18 lld-18"
+    provide { Machine([("opt", "LLVM version 19.1.0")]) } {
+        match (try find_llvm("opt")) { .Ok(_) => { assert false }, .Err(e) => { assert "$e" == want } }
+    }
+    provide { Machine([]) } {
+        match (try find_llvm("opt")) { .Ok(_) => { assert false }, .Err(e) => { assert "$e" == want } }
+    }
+}

@@ -1,0 +1,130 @@
+/// Rewrites the LLVM IR that Blood emits for wasm32 so that LLVM can compile it for a
+/// microcontroller. Both are 32-bit and freestanding, so little has to change.
+namespace ticktrace_tool
+
+/// The IR calls a WebAssembly instruction that has no equivalent here.
+priv struct WasmLeft { name: str }
+
+priv const TLS_ADDRESS: str = "@llvm.threadlocal.address.p0(ptr "
+
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+/// Letters, digits and `_`.
+priv fn is_word(b: u8) -> bool {
+    is_digit(b) || b == '_' || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+priv fn is_symbol(b: u8) -> bool { is_word(b) || b == '.' || b == '$' }
+
+/// Where the double-quoted text that opens at `at` ends, just past its closing quote.
+priv fn quoted_end(s: str, at: u64) -> u64 { (s.find_from("\"", at + 1) ?? (s.len() - 1)) + 1 }
+
+/// Replaces each `"key"="value"` whose key starts with `prefix`.
+priv fn replace_attribute(line: str, prefix: str, to: str) -> str {
+    let out = ""
+    let done: u64 = 0
+    loop (from: u64 = 0) {
+        let at = line.find_from(prefix, from) ?? line.len()
+        if at == line.len() { break }
+        let key_quote = line.find_from("\"", at) ?? at
+        let key_end = quoted_end(line, key_quote)
+        if !line[key_end..line.len()].starts_with("=\"") { continue(at + 1) }
+        out.push(line[done..at])
+        out.push(to)
+        done = quoted_end(line, key_end + 1)
+        continue(done)
+    }
+    out.push(line[done..line.len()])
+    out
+}
+
+/// Drops `align 64` between a function's `)` and its attribute group.
+priv fn drop_function_alignment(line: str) -> str {
+    let out = ""
+    let done: u64 = 0
+    loop (from: u64 = 0) {
+        let at = line.find_from("align 64 #", from) ?? line.len()
+        if at == line.len() { break }
+        let digits = at + 10
+        let after = line.skip_bytes(digits, |b: u8| is_digit(b))
+        let before = line[done..at]
+        let start = (before.rfind("{") catch { NotFound => std.u64.MAX }).wrapping_add(1)
+        let in_header = before[start..before.len()].contains(") ")
+        if after > digits && after < line.len() && line.byte(after) == ' ' && in_header {
+            out.push(before)
+            out.push(line[at + 9..after + 1])
+            done = after + 1
+            continue(done)
+        }
+        continue(at + 1)
+    }
+    out.push(line[done..line.len()])
+    out
+}
+
+/// One core and one thread: `thread_local` and `thread_local(model)` go.
+priv fn drop_thread_local(line: str) -> str {
+    let out = ""
+    let done: u64 = 0
+    loop (from: u64 = 0) {
+        let at = line.find_from("thread_local", from) ?? line.len()
+        if at == line.len() { break }
+        let end = at + 12
+        if end < line.len() && line.byte(end) == '(' { end = (line.find_from(")", end) ?? (line.len() - 1)) + 1 }
+        let whole_word = at == 0 || !is_word(line.byte(at - 1))
+        if !whole_word || end >= line.len() || line.byte(end) != ' ' { continue(at + 1) }
+        out.push(line[done..at])
+        done = end + 1
+        continue(done)
+    }
+    out.push(line[done..line.len()])
+    out
+}
+
+/// A call for a thread-local's address becomes the global's own address.
+priv fn plain_tls_address(line: str) -> str {
+    let ask = line.find(TLS_ADDRESS) ?? line.len()
+    if ask == line.len() { return line.clone() }
+    let call = line.find("call ") ?? line.len()
+    let sym = line.find_from("@", ask + TLS_ADDRESS.len()) ?? line.len()
+    if call > ask || sym == line.len() { return line.clone() }
+    let end = line.skip_bytes(sym + 1, |b: u8| is_symbol(b))
+    if end == sym + 1 || end == line.len() || line.byte(end) != ')' { return line.clone() }
+    "${line[0..call]}getelementptr i8, ptr ${line[sym..end]}, i32 0${line[end + 1..line.len()]}"
+}
+
+/// `ir` for `core`, or the first WebAssembly instruction that could not be replaced.
+priv fn retarget(ir: str, core: Core) -> str fails { WasmLeft } {
+    let out: Vec<str> = []
+    for source in ir.split("\n") {
+        if source.starts_with("declare ") && source.contains("@llvm.threadlocal.address") { continue }
+        let line = source.clone()
+        if line.starts_with("target datalayout = \"") {
+            line = "target datalayout = \"${core.data_layout}\""
+        } else if line.starts_with("target triple = \"wasm32-unknown-unknown\"") {
+            line = "target triple = \"${core.triple}\""
+        } else if line.starts_with("attributes #") {
+            line = replace_attribute(line, " \"wasm-", "")
+            line = replace_attribute(line, "\"target-cpu\"", "\"target-cpu\"=\"${core.cpu}\"")
+            line = replace_attribute(line, " \"target-features\"", "")
+            let open = (line.find("{ ") ?? 0) + 2
+            line = "${line[0..open]}optsize minsize ${line[open..line.len()]}"
+        }
+        if line.contains(" inlinehint") { line = line.replace(" inlinehint", "") }
+        if line.contains("align 64 #") { line = drop_function_alignment(line) }
+        if line.contains("thread_local") { line = drop_thread_local(line) }
+        if line.contains(TLS_ADDRESS) { line = plain_tls_address(line) }
+        if line.contains("@llvm.wasm.") {
+            line = line.replace("@llvm.wasm.memory.size.i32", "@mcu_memory_size")
+            line = line.replace("@llvm.wasm.memory.grow.i32", "@mcu_memory_grow")
+            line = line.replace("@mcu_memory_size(i32 immarg", "@mcu_memory_size(i32")
+            line = line.replace("@mcu_memory_grow(i32 immarg", "@mcu_memory_grow(i32")
+            let at = line.find("@llvm.wasm.") ?? line.len()
+            if at < line.len() {
+                fail WasmLeft { name: line[at + 1..line.skip_bytes(at + 1, |b: u8| is_symbol(b))].clone() }
+            }
+        }
+        out.push(line)
+    }
+    std.text.join(out, "\n")
+}

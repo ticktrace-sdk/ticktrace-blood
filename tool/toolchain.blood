@@ -1,0 +1,34 @@
+/// Finding LLVM 18's programs.
+namespace ticktrace_tool
+
+priv const LLVM_MAJOR: u32 = 18
+
+/// No program called `tool` belongs to LLVM 18.
+priv struct ToolMissing { tool: str }
+
+impl std.Show for ToolMissing {
+    fn show(e: ToolMissing, mut s: str) {
+        s.push("${e.tool} from LLVM 18 not found. On Ubuntu or Debian: sudo apt install llvm-18 lld-18")
+    }
+}
+
+/// The major version in what an LLVM program prints for `--version`.
+priv fn llvm_major(version_output: str) -> Option<u32> {
+    for before in ["LLVM version ", "LLD "] {
+        let at = version_output.find(before) ?? version_output.len()
+        if at < version_output.len() { return i32_at(version_output, at + before.len()) }
+    }
+    .None
+}
+
+/// The name to run LLVM 18's `tool` by: `tool-18`, or `tool` when that is version 18.
+priv fn find_llvm(tool: str) -> str needs { std.sys.Process } fails { ToolMissing } {
+    for name in ["$tool-18", tool.clone()] {
+        let cmd = std.sys.command(name)
+        cmd.args.push("--version")
+        let ran: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+        let .Some(out) = ran else { continue }
+        if llvm_major(out.stdout) == .Some(LLVM_MAJOR) { return name.clone() }
+    }
+    fail ToolMissing { tool: tool.clone() }
+}

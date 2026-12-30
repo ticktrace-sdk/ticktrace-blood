@@ -1,0 +1,98 @@
+/// The table that turns the function ID in a crash into a name.
+namespace ticktrace_tool
+
+priv const MAX_NAME: u64 = 200
+
+/// `blood$pkg_pkg.name_<instance>$<hash>` as `pkg.name`; any other symbol unchanged.
+priv fn readable_name(symbol: str) -> str {
+    let parts = symbol.split("$")
+    if parts.len() != 3 || parts[0] != "blood" { return symbol.clone() }
+    let name = parts[1].clone()
+    let hex_from = name.rskip_bytes(name.len(), |b: u8| is_digit(b) || (b >= 'a' && b <= 'f'))
+    if name.len() - hex_from >= 32 && hex_from > 0 && name.byte(hex_from - 1) == '_' {
+        name = name[0..hex_from - 1].clone()
+    }
+    // The package comes first, then the full name, which starts with the package again.
+    for i in 1..name.len() {
+        if name.byte(i) == '_' && name[i + 1..name.len()].starts_with("${name[0..i]}.") {
+            return name[i + 1..name.len()].clone()
+        }
+    }
+    name
+}
+
+/// The number that starts at `at`, which may be negative, as its 32 bits; `.None` if none does.
+priv fn i32_at(s: str, at: u64) -> Option<u32> {
+    let digits = if at < s.len() && s.byte(at) == '-' { at + 1 } else { at }
+    let end = s.skip_bytes(digits, |b: u8| is_digit(b))
+    if end == digits { return .None }
+    let value: Option<i64> = try std.text.parse_i64(s[at..end])
+    let .Some(v) = value else { return .None }
+    if v < -2147483648 || v > 4294967295 { return .None }
+    .Some((v & 0xffffffff).to_u32())
+}
+
+/// Every function ID in `ir` that a failed check can report, with its function's name.
+priv fn trap_names(ir: str) -> Map<u32, str> {
+    let names: Map<u32, str> = Map.new()
+    let symbol = ""
+    for line in ir.split("\n") {
+        if line.starts_with("define ") {
+            let at = (line.find("@") ?? line.len() - 1) + 1
+            if line[at..line.len()].starts_with("\"") { at += 1 }
+            symbol = line[at..line.skip_bytes(at, |b: u8| b != '"' && b != '(')].clone()
+        } else if line.contains("@__blood_trap_") {
+            let args = line.find("_id(i32 ") ?? line.len()
+            if args == line.len() { continue }
+            let .Some(id) = i32_at(line, args + 8) else { continue }
+            if !names.contains(id) { names.insert(id, readable_name(symbol)) }
+        }
+    }
+    names
+}
+
+/// Every `i32` constant in `ir`.
+priv fn i32_constants(ir: str) -> std.Set<u32> {
+    let found: std.Set<u32> = std.Set.new()
+    loop (from: u64 = 0) {
+        let at = ir.find_from("i32 ", from) ?? ir.len()
+        if at == ir.len() { break }
+        if i32_at(ir, at + 4) is .Some(v) { let _ = found.insert(v) }
+        continue(at + 4)
+    }
+    found
+}
+
+priv fn push_c_string(mut out: str, name: str) {
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if is_symbol(b) {
+            out.push(name[i..i + 1])
+        } else {
+            let hex = std.text.ascii_upper_str(std.enc.hex_str([b]))
+            out.push("\\$hex")
+        }
+    }
+}
+
+/// A module that defines `tt_fn_names` for the IDs `optimised_ir` still contains: ID, name and
+/// length for each, sorted by ID, then an entry of zeros.
+priv fn names_module(names: Map<u32, str>, optimised_ir: str, core: Core) -> str {
+    let used = i32_constants(optimised_ir)
+    let ids: Vec<u32> = []
+    for id in names.keys_view() { if used.contains(id) { ids.push(id) } }
+    ids.sort()
+    let strings = ""
+    let entries = ""
+    for i in 0..ids.len() {
+        let full = names.get(ids[i]) ?? ""
+        let name = full[0..full.floor_char_boundary(std.num.min(full.len(), MAX_NAME))]
+        strings.push("@tt_name_$i = private constant [${name.len()} x i8] c\"")
+        push_c_string(mut strings, name)
+        strings.push("\", align 1\n")
+        let id = ids[i].to_i64()
+        let signed = if id > 2147483647 { id - 4294967296 } else { id }
+        entries.push("{ i32, ptr, i32 } { i32 $signed, ptr @tt_name_$i, i32 ${name.len()} }, ")
+    }
+    "target datalayout = \"${core.data_layout}\"\ntarget triple = \"${core.triple}\"\n${strings}@tt_fn_names = constant [${ids.len() + 1} x { i32, ptr, i32 }] [${entries}{ i32, ptr, i32 } zeroinitializer], align 4\n"
+}
