@@ -19,11 +19,11 @@ priv fn list_sum(count: u32) -> u8 {
     (sum & 0xff).to_u8()
 }
 
-/// One pass of the main loop. The list grows by one each time, and starts over after 4096.
+/// One pass of the main loop. The list grows by one each time, and starts over after 4000.
 priv fn tick(n: u32) needs { ticktrace.Board } {
     flash()
     ticktrace.Board.write(b"sum ")
-    ticktrace.write_hex(list_sum(n % 4096 + 40))
+    ticktrace.write_hex(list_sum(n % 4000 + 40))
     ticktrace.Board.write(b" tick ")
     ticktrace.write_hex((n & 0xff).to_u8())
     ticktrace.Board.write(b"\r\n")
@@ -51,9 +51,9 @@ test "each tick prints the sum of a longer list" {
     }
 }
 
-test "the list starts over after 4096 ticks" {
+test "the list starts over after 4000 ticks" {
     provide { ticktrace.Board.Fake } {
-        tick(4096)
-        assert ticktrace.Board.FakeRecord.output() == b"sum 0c tick 00\r\n"
+        tick(4000)
+        assert ticktrace.Board.FakeRecord.output() == b"sum 0c tick a0\r\n"
     }
 }
