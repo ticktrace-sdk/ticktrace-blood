@@ -1,0 +1,124 @@
+namespace dev
+
+priv const USAGE: str = "usage: blood run dev.main -- chips --sdk SDK_FOLDER [--check]\n       blood run dev.main -- release VERSION"
+priv const CHIP: str = "chips/rp2350"
+/// Assembled here; everything else in the library comes from the SDK.
+priv const OWN_SOURCES: [str; 3] = ["cores/cortex-m33/trap.S", "chips/rp2350/board.S", "chips/rp2350/shim.S"]
+
+priv struct Failed { message: str }
+
+/// Runs `program` in `cwd` and returns its output, without the last newline.
+priv fn run(cwd: str, program: str, args: Vec<str>) -> str needs { std.sys.Process } fails { Failed, std.sys.IoError } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    cmd.cwd = cwd.clone()
+    let out = std.sys.Process.run_status(cmd)?
+    if out.status != (.Code { code: 0 }) {
+        fail Failed { message: "$program ${std.text.join(args, " ")}\n${out.stdout}${out.stderr}" }
+    }
+    out.stdout.trim_end().clone()
+}
+
+/// A new, empty folder at `path`.
+priv fn fresh(path: str) needs { std.sys.Process } fails { Failed, std.sys.IoError } {
+    let _ = run(".", "rm", ["-rf", path.clone()])?
+    let _ = run(".", "mkdir", ["-p", path.clone()])?
+}
+
+/// Builds the RP2350 library from the SDK in `sdk` and returns its path.
+priv fn build_library(sdk: str) -> str needs { std.sys.Fs, std.sys.Process } fails { Failed, std.sys.IoError, std.Malformed } {
+    let want = std.sys.Fs.read_text("$CHIP/SDK_COMMIT")?.trim().clone()
+    let have = run(sdk, "git", ["rev-parse", "HEAD"])?
+    if have != want { fail Failed { message: "$sdk is at $have, but $CHIP/SDK_COMMIT says $want" } }
+    if !run(sdk, "git", ["status", "--porcelain", "--untracked-files=no"])?.is_empty() {
+        fail Failed { message: "$sdk has local changes" }
+    }
+    let _ = run(sdk, "make", ["-s", "build/librp_asm.a", "build/startup.o"])?
+    fresh("dist/obj")?
+    let obj = std.sys.Fs.resolve("dist/obj")?
+    let sdk_dir = std.sys.Fs.resolve(sdk)?
+    let _ = run(obj, "llvm-ar", ["x", "$sdk_dir/build/librp_asm.a"])?
+    let _ = run(obj, "cp", ["$sdk_dir/build/startup.o", "."])?
+    let assembler = "arm-none-eabi-as"
+    let flags: Vec<str> = ["-mcpu=cortex-m33", "-mthumb", "-mimplicit-it=always", "-I", "include", "-o"]
+    let timer = flags.clone()
+    timer.push("$obj/timer.o")
+    timer.push("src/timer.S")
+    let _ = run(sdk_dir, assembler, timer)?
+    for source in OWN_SOURCES {
+        let args = flags.clone()
+        let name = source.split("/")[2].replace(".S", ".o")
+        args.push("$obj/tt_$name")
+        args.push(source.clone())
+        let _ = run(".", assembler, args)?
+    }
+    // D leaves out times and owners, and list() sorts, so the same input gives the same bytes.
+    let library: Vec<str> = ["rcsD", "../libticktrace.a"]
+    for e in std.sys.Fs.list(obj)? { library.push(e.name.clone()) }
+    let _ = run(".", "rm", ["-f", "dist/libticktrace.a"])?
+    let _ = run(obj, "llvm-ar", library)?
+    "dist/libticktrace.a"
+}
+
+priv fn chips(sdk: str, check: bool) -> str needs { std.sys.Fs, std.sys.Process } fails { Failed, std.sys.IoError, std.Malformed } {
+    let built = std.sys.Fs.read(build_library(sdk)?)?
+    let kept = "$CHIP/libticktrace.a"
+    let hash = std.enc.hex_32(std.crypto.sha256(built))
+    if check {
+        if !std.sys.Fs.exists(kept)? || std.sys.Fs.read(kept)? != built {
+            fail Failed { message: "$kept is not what its sources build; run chips without --check" }
+        }
+        return "$kept matches its sources\nsha256 $hash"
+    }
+    std.sys.Fs.write_atomic(kept, built)?
+    "wrote $kept\nsha256 $hash"
+}
+
+/// Packs what users need, from committed files only.
+priv fn release(version: str) -> str needs { std.sys.Fs, std.sys.Process } fails { Failed, std.sys.IoError } {
+    if !run(".", "git", ["status", "--porcelain"])?.is_empty() {
+        fail Failed { message: "commit or remove local changes first" }
+    }
+    let name = "ticktrace-blood-$version-linux-x86_64"
+    let root = "dist/$name"
+    fresh(root)?
+    let files = run(".", "git", ["ls-files", "ticktrace", "examples", "chips", "README.md", "LICENSE", "THIRD-PARTY-NOTICES.md", "licenses"])?
+    for file in files.lines() {
+        let _ = run(".", "cp", ["--parents", file.clone(), root.clone()])?
+    }
+    std.sys.write_text("$root/workspace.blood", "Workspace {\n    members: [\"ticktrace\", \"examples/*\"]\n    toolchain: \"0.0.28\"\n}\n")?
+    let _ = run(".", "mkdir", ["$root/bin"])?
+    let _ = run(".", "blood", ["build", "ticktrace_tool.main", "-o", "$root/bin/ticktrace"])?
+    let time = run(".", "git", ["log", "-1", "--format=@%ct"])?
+    let _ = run("dist", "tar", ["--sort=name", "--owner=0", "--group=0", "--numeric-owner", "--mode=go-w", "--mtime=$time", "-czf", "$name.tar.gz", name.clone()])?
+    let hash = std.enc.hex_32(std.crypto.sha256(std.sys.Fs.read("dist/$name.tar.gz")?))
+    "wrote dist/$name.tar.gz\nsha256 $hash"
+}
+
+priv fn choose(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Process } fails { Failed, std.sys.IoError, std.Malformed } {
+    if args.len() == 2 && args[0] == "release" { return release(args[1])? }
+    let check = args.len() == 4 && args[3] == "--check"
+    if (args.len() == 3 || check) && args[0] == "chips" && args[1] == "--sdk" { return chips(args[2], check)? }
+    fail Failed { message: USAGE }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let report = choose(std.os.args()) catch {
+            Failed { message } => {
+                std.sys.Stdio.eprintln(message)
+                return 1
+            }
+            std.sys.IoError { kind, path } => {
+                std.sys.Stdio.eprintln("$path: $kind")
+                return 1
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("$CHIP/SDK_COMMIT is not text")
+                return 1
+            }
+        }
+        std.sys.Stdio.eprintln(report)
+        0
+    }
+}

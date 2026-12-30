@@ -1,0 +1,6 @@
+/// For maintainers: rebuilds the chip libraries and packs releases. Run it from the repository root.
+Package {
+    name: "dev"
+    entry: "dev.main"
+    caps: [.Env, .Fs, .Process, .Stdio]
+}

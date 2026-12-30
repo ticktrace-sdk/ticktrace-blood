@@ -24,13 +24,10 @@ def tool(tmp_path_factory):
     """Runs the command with only Blood, clang and LLVM on its PATH."""
     home = tmp_path_factory.mktemp("home")
     bin_, only = home / "bin", home / "path"
-    bin_.mkdir(); only.mkdir()
-    jobs = [subprocess.Popen(c, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for c in (
-        ["sh", str(HERE / "lib.sh"), RP, str(home)],
-        ["blood", "build", "ticktrace_tool.main", "-o", str(bin_ / "ticktrace")])]
-    for j in jobs:
-        log = j.communicate()[0]
-        assert j.returncode == 0, log
+    bin_.mkdir(); only.mkdir(); (home / "chips").symlink_to(ROOT / "chips")
+    b = subprocess.run(["blood", "build", "ticktrace_tool.main", "-o", str(bin_ / "ticktrace")], cwd=ROOT,
+                       capture_output=True, text=True)
+    assert b.returncode == 0, b.stdout + b.stderr
     for t in (*(f"{t}-18" for t in LLVM), "clang-18"):
         (only / t).symlink_to(shutil.which(t))
     blood = os.path.dirname(os.path.realpath(shutil.which("blood")))
