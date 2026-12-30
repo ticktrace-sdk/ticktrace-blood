@@ -14,4 +14,5 @@ Two SDK changes were needed. Neither changes images built with the Arm linker.
 - `. = 0x180` in `flash.ld` became `. = ALIGN(0x80)`. `ld.lld` reads the first as an absolute address.
 
 Results: the 15 emulator tests pass, and the vector table, boot header and symbol addresses match the
-Arm-linked image. Hardware: pending.
+Arm-linked image. On a real RP2350 the `crash` image booted and printed exactly the expected output,
+trap line included.
