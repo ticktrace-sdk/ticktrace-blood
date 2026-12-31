@@ -1,0 +1,21 @@
+/// Which functions a `--no-heap` build blames.
+namespace ticktrace_tool
+
+priv const RUNTIME: str = "define private ptr @__blood_wasm_alloc(i32 %n) {\n  %b = ptrtoint ptr @__heap_base to i32\n}\ndefine hidden i64 @blood$$std.rt.buf_grow_val$$ae3f() {\n  %p = call ptr @__blood_wasm_alloc(i32 4)\n}\n"
+priv const LIST: str = "define hidden i8 @\"blood$$app_app.list$$01\"() {\n  %x = call i64 @blood$$std.rt.buf_grow_val$$ae3f()\n}\n"
+priv const TICK_CALLS_LIST: str = "define hidden i8 @\"blood$$app_app.tick$$02\"() {\n  %x = call i8 @\"blood$$app_app.list$$01\"()\n}\n"
+
+test "the function that allocates is blamed, not its callers" {
+    let main = "define i32 @main() {\n  %x = call i8 @\"blood$$app_app.tick$$02\"()\n}\n"
+    assert heap_users([RUNTIME, LIST, TICK_CALLS_LIST, main]) == ["app.list"]
+}
+
+test "functions the program never reaches are not blamed" {
+    assert heap_users([RUNTIME, LIST, "define i32 @main() {\n  ret i32 0\n}\n"]) == []
+}
+
+test "functions reached through a table are blamed" {
+    let table = "@.table = private constant [1 x ptr] [ptr @\"blood$$app_app.list$$01\"]\n"
+    let main = "define i32 @main() {\n  %f = load ptr, ptr @.table\n}\n"
+    assert heap_users([RUNTIME, LIST, table, main]) == ["app.list"]
+}

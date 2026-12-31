@@ -15,10 +15,14 @@ pub service Board.FakeRecord {
 
 priv struct FakeState { led: bool, led_changes: u32, output: Vec<u8>, waited_ms: u64 }
 
-/// Records what the program does and never waits. Each `provide` starts afresh.
+/// Room set aside for output, so that recording it doesn't use up the program's heap budget.
+priv const OUTPUT_ROOM: u64 = 65536
+
+/// Records what the program does and never waits. Each `provide` starts afresh. The first 64 KiB
+/// of output does not count against a `@budget(max_heap_allocs: ..)` in the program.
 pub layer Board.Fake: Board, Board.FakeRecord {
     let state: std.sync.Shared<std.sync.Mutex<FakeState>> =
-        std.sync.Shared.new_mutex(FakeState { led: false, led_changes: 0, output: [], waited_ms: 0 })
+        std.sync.Shared.new_mutex(FakeState { led: false, led_changes: 0, output: Vec.with_capacity(OUTPUT_ROOM), waited_ms: 0 })
 
     fn led_set(on: bool) {
         state.with_mutex { mut s =>

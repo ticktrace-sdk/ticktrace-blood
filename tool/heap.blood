@@ -1,0 +1,87 @@
+/// Finds the functions that use the heap, for `--no-heap`.
+namespace ticktrace_tool
+
+/// Only the allocator refers to this symbol, so a program without it has no heap.
+priv const HEAP_SYMBOL: str = "__heap_base"
+
+/// A function or global, and every symbol its definition mentions.
+priv struct Definition { name: str, mentions: Vec<str> }
+
+/// The symbol that starts just after the `@` before `at`, with or without quotes.
+priv fn symbol_at(line: str, at: u64) -> str {
+    if at < line.len() && line.byte(at) == '"' {
+        return line[at + 1..line.skip_bytes(at + 1, |b: u8| b != '"')].clone()
+    }
+    line[at..line.skip_bytes(at, |b: u8| is_symbol(b))].clone()
+}
+
+priv fn definitions(ir: str) -> Vec<Definition> {
+    let found: Vec<Definition> = []
+    let inside = false
+    for line in ir.split("\n") {
+        if line.starts_with("}") { inside = false }
+        let starts = line.starts_with("define ") || line.starts_with("@")
+        if !starts && !inside { continue }
+        loop (from: u64 = 0) {
+            let at = line.find_from("@", from) ?? line.len()
+            if at == line.len() { break }
+            let symbol = symbol_at(line, at + 1)
+            if starts && from == 0 {
+                found.push(Definition { name: symbol, mentions: [] })
+            } else {
+                let last = found.len() - 1
+                found[last].mentions.push(symbol)
+            }
+            continue(at + 1)
+        }
+        if line.starts_with("define ") { inside = true }
+    }
+    found
+}
+
+/// The program's own functions, without Blood's library, that can allocate, sorted by name.
+/// `modules` is the program before LLVM optimises it, so a call it would remove still counts.
+priv fn heap_users(modules: Vec<str>) -> Vec<str> {
+    let all: Vec<Definition> = []
+    for ir in modules { for d in definitions(ir) { all.push(d.clone()) } }
+
+    let allocates: std.Set<str> = std.Set.new()
+    let _ = allocates.insert(HEAP_SYMBOL.clone())
+    let reached: std.Set<str> = std.Set.new()
+    let _ = reached.insert("main")
+    let changed = true
+    while changed {
+        changed = false
+        for d in all {
+            if !allocates.contains(d.name) {
+                for m in d.mentions {
+                    if allocates.contains(m) {
+                        let _ = allocates.insert(d.name.clone())
+                        changed = true
+                        break
+                    }
+                }
+            }
+            if reached.contains(d.name) {
+                for m in d.mentions { if reached.insert(m.clone()) { changed = true } }
+            }
+        }
+    }
+
+    let names: Vec<str> = []
+    for d in all {
+        if !is_own(d.name) || !reached.contains(d.name) { continue }
+        for m in d.mentions {
+            if allocates.contains(m) && !is_own(m) {
+                names.push(readable_name(d.name))
+                break
+            }
+        }
+    }
+    names.sort()
+    names.dedup()
+    names
+}
+
+/// Whether `symbol` is Blood code from a package, not Blood's library or runtime.
+priv fn is_own(symbol: str) -> bool { symbol.starts_with("blood$$") && !symbol.starts_with("blood$$std.") }

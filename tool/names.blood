@@ -32,6 +32,10 @@ priv fn i32_at(s: str, at: u64) -> Option<u32> {
     .Some((v & 0xffffffff).to_u32())
 }
 
+/// The function ID in `tag`, if it is one. Heap calls pass the ID doubled plus one, so that the
+/// runtime can tell it from an address.
+priv fn tagged_id(tag: u32) -> Option<u32> { if tag & 1 == 1 { .Some(tag >> 1) } else { .None } }
+
 /// Every function ID in `ir` that a failed check can report, with its function's name.
 priv fn trap_names(ir: str) -> Map<u32, str> {
     let names: Map<u32, str> = Map.new()
@@ -46,19 +50,29 @@ priv fn trap_names(ir: str) -> Map<u32, str> {
             if args == line.len() { continue }
             let .Some(id) = i32_at(line, args + 8) else { continue }
             if !names.contains(id) { names.insert(id, readable_name(symbol)) }
+        } else if line.contains("inttoptr (i32 ") {
+            let at = (line.find("inttoptr (i32 ") ?? 0) + 14
+            let .Some(tag) = i32_at(line, at) else { continue }
+            let .Some(id) = tagged_id(tag) else { continue }
+            if !names.contains(id) { names.insert(id, readable_name(symbol)) }
         }
     }
     names
 }
 
-/// Every `i32` constant in `ir`.
-priv fn i32_constants(ir: str) -> std.Set<u32> {
+/// Every function ID that `ir` may contain: each `i32` constant, and each tag.
+priv fn possible_ids(ir: str) -> std.Set<u32> {
     let found: std.Set<u32> = std.Set.new()
-    loop (from: u64 = 0) {
-        let at = ir.find_from("i32 ", from) ?? ir.len()
-        if at == ir.len() { break }
-        if i32_at(ir, at + 4) is .Some(v) { let _ = found.insert(v) }
-        continue(at + 4)
+    for kind in ["i32 ", "i64 "] {
+        loop (from: u64 = 0) {
+            let at = ir.find_from(kind, from) ?? ir.len()
+            if at == ir.len() { break }
+            if i32_at(ir, at + 4) is .Some(v) {
+                if kind == "i32 " { let _ = found.insert(v) }
+                if tagged_id(v) is .Some(id) { let _ = found.insert(id) }
+            }
+            continue(at + 4)
+        }
     }
     found
 }
@@ -78,7 +92,7 @@ priv fn push_c_string(mut out: str, name: str) {
 /// A module that defines `tt_fn_names` for the IDs `optimised_ir` still contains: ID, name and
 /// length for each, sorted by ID, then an entry of zeros.
 priv fn names_module(names: Map<u32, str>, optimised_ir: str, core: Core) -> str {
-    let used = i32_constants(optimised_ir)
+    let used = possible_ids(optimised_ir)
     let ids: Vec<u32> = []
     for id in names.keys_view() { if used.contains(id) { ids.push(id) } }
     ids.sort()

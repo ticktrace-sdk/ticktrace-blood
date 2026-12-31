@@ -36,8 +36,8 @@ export PATH="$HOME/.blood/bin:$PATH"
 Add that last line to your `~/.bashrc` too, so that new terminals find `blood`. Download the [latest TickTrace release](https://github.com/ticktrace-sdk/ticktrace-blood/releases/latest), unpack it, then build the first example:
 
 ```sh
-tar -xzf ticktrace-blood-0.1.0-linux-x86_64.tar.gz
-cd ticktrace-blood-0.1.0-linux-x86_64
+tar -xzf ticktrace-blood-0.1.1-linux-x86_64.tar.gz
+cd ticktrace-blood-0.1.1-linux-x86_64
 bin/ticktrace build examples/blink --board pico2
 ```
 
@@ -69,6 +69,18 @@ which function, then blinks its LED slowly:
 
 A hardware fault, such as reading an address that doesn't exist, prints `*** CPU FAULT` with the processor's registers. A
 program that runs out of stack prints `*** STACK OVERFLOW` instead of overwriting the heap.
+
+## Without a heap
+
+Growing lists and building text use the heap. To make sure a program never does, build it with `--no-heap`:
+
+```
+$ bin/ticktrace build examples/heap --board pico2 --no-heap
+ticktrace: the program uses the heap, in heap.list_sum
+```
+
+The check is on the finished program, so code that the optimiser removes doesn't count. To limit one function instead,
+put `@budget(max_heap_allocs: 0)` above it. That is checked while the program runs, on the board and in tests.
 
 ## Your own project
 

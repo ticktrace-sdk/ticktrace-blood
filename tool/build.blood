@@ -212,7 +212,14 @@ priv fn build_steps(o: Options) -> str
     compile(llvm, o.chip.core, "$work/names.ll", "$work/names.o")?
     // `main` is the chip library's: it prepares memory, then calls the program.
     let _ = run(command(llvm.objcopy, ["--redefine-sym", "main=blood_main", "$work/program.o"]), "renaming main")?
-    let has_heap = run(command(llvm.nm, ["$work/program.o"]), "reading symbols")?.contains("__heap_base")
+    let has_heap = run(command(llvm.nm, ["$work/program.o"]), "reading symbols")?.contains(HEAP_SYMBOL)
+    if has_heap && o.no_heap {
+        let modules: Vec<str> = []
+        for entry in std.sys.Fs.list("$work/arm")? { modules.push(std.sys.Fs.read_text("$work/arm/${entry.name}")?) }
+        let users = heap_users(modules)
+        let place = if users.is_empty() { "" } else { ", in ${std.text.join(users, ", ")}" }
+        fail BuildFailed { message: "the program uses the heap$place" }
+    }
     let zero_end = if has_heap { "${o.chip.heap_end}" } else { "__bss_end__" }
     let linked = try run(command(llvm.lld, [
         "--defsym=_zero_end=$zero_end",

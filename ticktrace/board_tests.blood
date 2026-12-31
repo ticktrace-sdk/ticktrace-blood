@@ -57,3 +57,18 @@ test "write_hex prints two lowercase digits" {
         assert Board.FakeRecord.output() == b"0fa0"
     }
 }
+
+@budget(max_heap_allocs: 0)
+priv fn use_all_of_the_board() needs { Board } {
+    Board.led_toggle()
+    Board.write(b"no heap here\r\n")
+    write_hex(0x2a)
+    Board.delay_ms(1)
+}
+
+test "recording does not count against the program's heap budget" {
+    provide { Board.Fake } {
+        for _ in 0..100 { use_all_of_the_board() }
+        assert Board.FakeRecord.output().len() == 1600
+    }
+}

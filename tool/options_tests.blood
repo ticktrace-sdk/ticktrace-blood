@@ -23,6 +23,11 @@ test "a trailing slash on the program is dropped" {
     assert parse_options(["build", "p/", "--board", "pico2"])?.out == "p/out"
 }
 
+test "--no-heap is off unless asked for" {
+    assert !parse_options(["build", "p", "--board", "pico2"])?.no_heap
+    assert parse_options(["build", "p", "--no-heap", "--board", "pico2"])?.no_heap
+}
+
 test "mistakes are explained" {
     assert usage_of(["build", "p"]) == "missing --board; supported: pico2"
     assert usage_of(["build", "p", "--board", "pico"]) == "unknown board \"pico\"; supported: pico2"

@@ -15,8 +15,8 @@
  *
  * Stack still lives in SRAM (set _stack_top at the top of bank 0..7).
  *
- * .data is currently zero-sized in this SDK; if that ever stops being true,
- * teach _reset to copy from LMA (flash) to VMA (SRAM) before main runs.
+ * .data holds only the program's own variables: shim.S copies it from flash,
+ * after _reset, so nothing the SDK runs before main may live there.
  * ========================================================================== */
 
 ENTRY(_reset)
@@ -43,9 +43,12 @@ SECTIONS
 
     .data : ALIGN(4)
     {
+        __data_start__ = .;
         *(.data*)
         . = ALIGN(4);
+        __data_end__ = .;
     } > SRAM AT > FLASH
+    __data_load__ = LOADADDR(.data);
 
     /* RAM functions: code that must execute from SRAM (e.g. QMI
        reconfiguration that would glitch if running from XIP).  LMA in
@@ -75,7 +78,6 @@ SECTIONS
 
     _stack_top = ORIGIN(SRAM) + LENGTH(SRAM);
 
-    ASSERT(SIZEOF(.data) == 0, "ticktrace: initialised data is not supported on this chip")
     ASSERT(__bss_end__ + 8 <= 0x20070000, "ticktrace: program data does not fit in RAM")
 
     /DISCARD/ : { *(.ARM.exidx*) *(.ARM.attributes) *(.comment) }

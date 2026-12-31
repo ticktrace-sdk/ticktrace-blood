@@ -76,7 +76,8 @@ def run(rp, elf, ticks, before=None):
     s._set_initial_sp_pc = lambda _: set_sp_pc(base)
     s.load_elf(elf)
     rv = s.symbol("_ram_vectors")
-    s.uc.mem_write(rv, b"\xde" * (0x20080000 - rv))     # dirty SRAM
+    dirty = 0x20000000 if flash else rv
+    s.uc.mem_write(dirty, b"\xde" * (0x20080000 - dirty))    # RAM holds junk at power-on
     s.mock_resets_done(); s.mock_xosc_stable(); s.mock_clk_selected()
     s.mock_pll_locked(0x40050000); s.mock_pll_locked(0x40058000)
     r = SimpleNamespace(sim=s, flash=flash, base=base, led=[], blink_delays=[], faults=[], led_levels=[],

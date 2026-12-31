@@ -385,6 +385,56 @@ def test_long_delays_are_not_cut_short(project):
     assert r.text == "done\r\n" and sum(asked) == 7_200_000_000
 
 
+TICK_WITH_LIST = """@budget(max_heap_allocs: 0)
+priv fn tick(n: u32) needs { ticktrace.Board } {
+    let xs: Vec<u32> = []
+    for i in 0..n { xs.push(i) }
+    ticktrace.write_hex((xs.len() & 0xff).to_u8())
+    ticktrace.Board.write(b" long\\r\\n")
+}
+
+""" + main_with("""        let n = 0u32
+        while true { tick(n); n = n.wrapping_add(1); ticktrace.Board.delay_ms(1) }""")
+
+
+def test_heap_budget_is_enforced(project):
+    r = run_own(project, TICK_WITH_LIST, 100)
+    assert r.text == "00 long\r\n\r\n*** BLOOD TRAP heap budget in app.tick\r\n"
+    assert_fault_blink(r)
+
+
+def test_initialised_variables_reach_ram(out, elf):
+    """No example has any, so give the start-up code some: it must copy up to __data_end__ and no further."""
+    d, _ = out
+    lib = ROOT / "chips/rp2350"
+    src = d / "data.s"
+    src.write_text('.section .data.x,"aw"\n.global x\nx: .word 0x11223344, 0x55667788\n'
+                   ".text\n.thumb\n.thumb_func\n.global blood_main\nblood_main: ldr r0, =x\n b .\n")
+    subprocess.run(["clang-18", "--target=thumbv8m.main-none-eabi", "-mcpu=cortex-m33", "-c", src, "-o", d / "data.o"], check=True)
+    subprocess.run(["ld.lld-18", "--defsym=_zero_end=__bss_end__", "-T", lib / "flash.ld", "-u", "_reset", "-u", "x",
+                    "--gc-sections", "-o", d / "data.elf", d / "data.o", lib / "libticktrace.a"], check=True)
+    seen = []
+    def before(s):
+        s._pc_hooks[s.symbol("blood_main")] = lambda s: (seen.append(bytes(s.uc.mem_read(s.symbol("x"), 8))),
+                                                                s.uc.emu_stop())
+    sim.run(RP, str(d / "data.elf"), 0, before)
+    assert seen[0] == struct.pack("<2I", 0x11223344, 0x55667788)
+
+
+def test_no_heap_accepts_a_program_without_one(tool, out, tmp_path):
+    d, _ = out
+    b = tool("build", "examples/blink", "--board", "pico2", "--no-heap", "-o", tmp_path)
+    assert b.returncode == 0, b.stderr
+    assert (tmp_path / "blink.uf2").read_bytes() == (d / "blink/blink.uf2").read_bytes()
+
+
+def test_no_heap_names_the_function(tool, tmp_path):
+    b = tool("build", "examples/heap", "--board", "pico2", "--no-heap", "-o", tmp_path)
+    assert b.returncode == 1
+    assert b.stderr == "ticktrace: the program uses the heap, in heap.list_sum\n"
+    assert not list(tmp_path.glob("heap.*"))
+
+
 def test_main_may_return(project):
     r = run_own(project, main_with('        ticktrace.Board.write(b"done\\r\\n")'), 9)
     assert r.text == "done\r\n" and not r.faults

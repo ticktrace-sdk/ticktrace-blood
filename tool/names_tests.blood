@@ -45,3 +45,20 @@ test "long and unusual names are cut and escaped" {
     assert ir.contains("[200 x i8]")
     assert ir.contains("[5 x i8] c\"a\\22\\5C\\C3\\A9\"")
 }
+
+priv const GROW: str = "define internal fastcc i8 @\"blood$$app_app.tick_1994a88b84dc488c2f53ae594fe71a3d$$b7d2\"() {\n  %rtsite_3 = ptrtoint ptr inttoptr (i32 933808267 to ptr) to i64\n}\n"
+
+test "a heap call's tag names the function around it" {
+    let names = trap_names(GROW)
+    assert names.len() == 1
+    assert names.get(466904133)? == "app.tick"
+}
+
+test "an ID that is only left as a tag is kept" {
+    let names: Map<u32, str> = Map.new()
+    names.insert(466904133, "app.tick")
+    names.insert(6, "six")
+    let ir = names_module(names, "call void @__blood_rt_trap(i8 11, i64 933808267)\nadd i64 12, 6", CORTEX_M33)
+    assert ir.contains("{ i32 466904133, ptr @tt_name_0, i32 8 }")
+    assert !ir.contains("six")
+}
