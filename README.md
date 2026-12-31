@@ -79,8 +79,11 @@ $ bin/ticktrace build examples/heap --board pico2 --no-heap
 ticktrace: the program uses the heap, in heap.list_sum
 ```
 
-The check is on the finished program, so code that the optimiser removes doesn't count. To limit one function instead,
-put `@budget(max_heap_allocs: 0)` above it. That is checked while the program runs, on the board and in tests.
+Whether a program passes depends on the finished firmware, so heap code that the optimiser removes doesn't count. If it
+fails, the list may include a function whose heap use was removed.
+
+To limit one function instead, put `@budget(max_heap_allocs: 0)` above it. That is checked while the program runs, on
+the board and in tests. In a test, output past the first 64 KB counts against the limit too.
 
 ## Your own project
 

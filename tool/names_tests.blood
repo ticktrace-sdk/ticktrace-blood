@@ -26,7 +26,7 @@ test "only IDs still in the program are kept, in ID order" {
     names.insert(4294967294, "last")
     names.insert(12, "twelve")
     names.insert(5, "five")
-    let ir = names_module(names, "store i32 9, ptr @x\ncall void @f(i32 -2, i32 5)\nadd i32 123, i64 12", CORTEX_M33)
+    let ir = names_module(names, "store i32 9, ptr @x\ncall void @f(i32 -2, i32 5)\nadd i32 %r12, 123", CORTEX_M33)
     assert !ir.contains("twelve")
     assert ir.contains("@tt_fn_names = constant [4 x { i32, ptr, i32 }] [{ i32, ptr, i32 } { i32 5, ptr @tt_name_0, i32 4 }, { i32, ptr, i32 } { i32 9, ptr @tt_name_1, i32 4 }, { i32, ptr, i32 } { i32 -2, ptr @tt_name_2, i32 4 }, { i32, ptr, i32 } zeroinitializer], align 4\n")
     assert ir.contains("@tt_name_1 = private constant [4 x i8] c\"nine\", align 1\n")
@@ -58,7 +58,21 @@ test "an ID that is only left as a tag is kept" {
     let names: Map<u32, str> = Map.new()
     names.insert(466904133, "app.tick")
     names.insert(6, "six")
-    let ir = names_module(names, "call void @__blood_rt_trap(i8 11, i64 933808267)\nadd i64 12, 6", CORTEX_M33)
+    let ir = names_module(names, "call void @__blood_rt_trap(i8 11, i64 933808267)\nadd i64 %x6, 12", CORTEX_M33)
     assert ir.contains("{ i32 466904133, ptr @tt_name_0, i32 8 }")
     assert !ir.contains("six")
+}
+
+test "tags that LLVM merged into a phi are kept" {
+    let names: Map<u32, str> = Map.new()
+    names.insert(1290804891, "app.add_one")
+    names.insert(548812487, "app.add_two")
+    let ir = names_module(names, "%.sink = phi i64 [ 2581609783, %a ], [ 1097624975, %b ]", CORTEX_M33)
+    assert ir.contains("[3 x { i32, ptr, i32 }]")
+}
+
+test "a hash that Blood cut short is dropped too" {
+    // Blood keeps 64 characters of the name and its hash.
+    assert readable_name("blood$$app_app.log_temperature_readings_1772bd67f65e3e48064a2596a436d96$$ab") == "app.log_temperature_readings"
+    assert readable_name("blood$$app_app.checksum_deadbeef$$ab") == "app.checksum_deadbeef"
 }

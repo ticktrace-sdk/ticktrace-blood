@@ -421,6 +421,36 @@ def test_initialised_variables_reach_ram(out, elf):
     assert seen[0] == struct.pack("<2I", 0x11223344, 0x55667788)
 
 
+def test_merged_heap_calls_keep_their_names(project):
+    r = run_own(project, """priv fn add_one(mut xs: Vec<u32>, v: u32) { xs.push(v) }
+priv fn add_two(mut xs: Vec<u32>, v: u32) { xs.push(v) }
+
+@budget(max_heap_allocs: 0)
+priv fn tick(n: u32) needs { ticktrace.Board } {
+    let xs: Vec<u32> = []
+    match n % 3 {
+        0 => ticktrace.Board.write(b"zero\\r\\n"),
+        1 => { ticktrace.Board.led_toggle(); add_one(mut xs, n) }
+        2 => { add_two(mut xs, n) }
+        _ => ticktrace.Board.write(b"four\\r\\n"),
+    }
+    ticktrace.write_hex((xs.len() & 0xff).to_u8())
+    ticktrace.Board.write(b"\\r\\n")
+}
+
+""" + main_with("""        let n = 0u32
+        while true { tick(n); n = n.wrapping_add(1); ticktrace.Board.delay_ms(1) }"""), 100)
+    assert "*** BLOOD TRAP heap budget in app.add_one\r\n" in r.text, r.text
+
+
+def test_renamed_package_leaves_no_old_firmware(project):
+    assert project(HELLO).returncode == 0
+    manifest = project.out.parent / "app/package.blood"
+    manifest.write_text(manifest.read_text().replace('name: "app"', 'name: "app2"', 1))
+    assert project("nonsense").returncode == 1
+    assert not list(project.out.glob("app*.*"))
+
+
 def test_no_heap_accepts_a_program_without_one(tool, out, tmp_path):
     d, _ = out
     b = tool("build", "examples/blink", "--board", "pico2", "--no-heap", "-o", tmp_path)

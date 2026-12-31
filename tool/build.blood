@@ -164,20 +164,16 @@ priv fn build_steps(o: Options) -> str
     needs { std.sys.Env, std.sys.Fs, std.sys.Process }
     fails { BuildFailed, ToolMissing, WasmLeft, std.sys.IoError, std.Malformed }
 {
-    let name = package_name(o.dir) catch {
-        BuildFailed { message } => {
-            // The package may have had a name when the last build ran.
-            let last: Option<str> = try std.sys.Fs.read_text("${o.out}/ticktrace-work/name")
-            if last is .Some(old) { remove_firmware(o.out, old)? }
-            fail BuildFailed { message }
-        }
-    }
+    // First, so that a failed build can't leave old firmware to be flashed by mistake. The package
+    // may have had another name when the last build ran.
+    let last: Option<str> = try std.sys.Fs.read_text("${o.out}/ticktrace-work/name")
+    if last is .Some(old) { remove_firmware(o.out, old)? }
+    let name = package_name(o.dir)?
     let dir = std.sys.Fs.resolve(o.dir)?
     std.sys.Fs.make_dir_all(o.out)?
     let out = std.sys.Fs.resolve(o.out)?
     let elf = "$out/$name.elf"
     let uf2_file = "$out/$name.uf2"
-    // First, so that a failed build can't leave old firmware to be flashed by mistake.
     remove_firmware(out, name)?
 
     check_blood(dir)?
