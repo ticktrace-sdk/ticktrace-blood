@@ -1,7 +1,7 @@
 /// The `ticktrace` command: builds a Blood program into firmware.
 Package {
     name: "ticktrace_tool"
-    version: "0.1.0"
+    version: "0.1.1"
     entry: "ticktrace_tool.main"
     caps: [.Env, .Fs, .Process, .Stdio]
 }
