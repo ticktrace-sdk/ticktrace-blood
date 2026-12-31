@@ -15,7 +15,7 @@ Serial output was read by a script. The LED was watched by a person.
 | `fault` (test only) | A read of `0x60000000` is reported | `*** CPU FAULT pc 0x10000684 lr 0x10000473 cfsr 0x00008200 bfar 0x60000000` | slow blink |
 | `numbers` (test only) | `f32`, 64-bit arithmetic, printing, returning from `main` | as expected, below | not checked |
 | `deep` (test only) | Running out of stack is caught | `*** STACK OVERFLOW pc 0x00000000 lr 0x00000000 cfsr 0x00100000` | slow blink |
-| `heap` | An hour of allocating and freeing | 3272 lines in one hour, none wrong, no restarts | not recorded |
+| `heap` | An hour of allocating and freeing | 3272 lines in one hour, none wrong, no restarts | two short flashes, then a pause |
 
 `deep` reports zero for `pc` and `lr` because the full stack leaves the chip no room to save them.
 

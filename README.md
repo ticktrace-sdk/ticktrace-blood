@@ -33,7 +33,7 @@ curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.28
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
-Add that last line to your `~/.bashrc` too, so that new terminals find `blood`. Unpack the TickTrace release, then build the first example:
+Add that last line to your `~/.bashrc` too, so that new terminals find `blood`. Download the [latest TickTrace release](https://github.com/ticktrace-sdk/ticktrace-blood/releases/latest), unpack it, then build the first example:
 
 ```sh
 tar -xzf ticktrace-blood-0.1.0-linux-x86_64.tar.gz
