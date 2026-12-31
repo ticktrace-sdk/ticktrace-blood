@@ -27,3 +27,14 @@ Serial output was read by a script. The LED was watched by a person.
 2 x 3.375 root 1.8371173 big 1000006000009 neg -9000000002 -1285714286 0
 main returns
 ```
+
+## Release 0.1.1
+
+Checked on 2026-12-30 on the same board, because the start-up code changed. Chip library sha256
+`e3d7d4a4a8102e0ec0eb1e9b9936b6546cf606c848cab8fce435d97f75a31878`.
+
+| Image | What it checks | Serial output | LED |
+|---|---|---|---|
+| `budget` (test only) | A heap limit is enforced, and lifted afterwards | `00 limited, empty`, `c8 unlimited`, then `*** BLOOD TRAP heap budget in app.list_len` | slow blink |
+| `crash` | As before | two ticks, then `*** BLOOD TRAP bounds check in crash.read_past_end (expr 6)` | slow blink |
+| `heap` | As before, for one minute | 55 lines, none wrong | two short flashes, then a pause |
